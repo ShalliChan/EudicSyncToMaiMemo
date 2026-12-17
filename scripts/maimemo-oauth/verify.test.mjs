@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseCredentials, targetFromEnvironment, verify } from './verify.mjs';
+import { Configuration, customFetch, refreshTokenGrant } from 'openid-client';
+import { runSync, runDiagnostics } from './run-sync.mjs';
 
 const rt = 'private-refresh-fixture';
 const at = 'private-access-fixture';
@@ -10,7 +12,7 @@ const credentials = JSON.stringify({ rt: { token: rt, expireAt: 4102444800 } });
 const body = { data: { notepad: { id: target, title: '欧路词典同步（严格）', content: '# 欧路词典同步\nPRIVATE-BODY' } } };
 
 async function scenario({ tokens = { access_token: at }, refreshError, fetchError,
-  responseBody = body, status = 200, input = credentials } = {}) {
+  responseBody = body, status = 200, input = credentials, refreshMock } = {}) {
   const logs = [], masks = [], calls = [];
   let failure;
   try {
@@ -18,6 +20,7 @@ async function scenario({ tokens = { access_token: at }, refreshError, fetchErro
       refresh: async value => {
         assert.equal(value, rt);
         calls.push('refresh');
+        if (refreshMock) return refreshMock(value);
         if (refreshError) throw refreshError;
         return tokens;
       },
@@ -47,6 +50,100 @@ test('two independent invocations refresh the same original credential and GET o
     assert.deepEqual(result.calls, ['refresh', 'get']);
     assert.deepEqual(result.masks, [rt, at]);
     assert.ok(result.logs.includes('verification_passed=1 sync_executed=0 credentials_persisted=0'));
+  }
+});
+
+// Exercise the installed library's real exception shapes with an in-memory HTTP
+// transport. No credentials or requests leave this process.
+function providerRefresh(body, status = 400, headers = { 'content-type': 'application/json' }) {
+  const config = new Configuration({
+    issuer: 'https://provider.invalid', token_endpoint: 'https://provider.invalid/token'
+  }, 'test-client');
+  config[customFetch] = async () => new Response(body, { status, headers });
+  return value => refreshTokenGrant(config, value);
+}
+
+function diagnostic(result) {
+  const lines = result.logs.filter(line => line.startsWith('oauth_refresh_diagnostic='));
+  assert.equal(lines.length, 1);
+  return JSON.parse(lines[0].slice('oauth_refresh_diagnostic='.length));
+}
+
+test('real OAuth response errors preserve server code, HTTP status and approved description', async () => {
+  for (const [error, status, failure] of [
+    ['invalid_client', 401, 'oauth_client_rejected'],
+    ['unauthorized_client', 400, 'oauth_client_rejected'],
+    ['invalid_grant', 400, 'refresh_rejected_reauthorization_required']
+  ]) {
+    const result = await scenario({ refreshMock: providerRefresh(JSON.stringify({
+      error, error_description: 'Client authentication failed.',
+      access_token: at, refresh_token: rt, error_uri: `https://private.invalid/${rt}`
+    }), status) });
+    assert.equal(result.failure.message, failure);
+    assert.deepEqual(result.calls, ['refresh']);
+    assert.deepEqual(diagnostic(result), {
+      source: 'response_body', http_status: status, oauth_error: error,
+      oauth_error_state: 'included', error_description: 'Client authentication failed.',
+      description_state: 'included'
+    });
+  }
+});
+
+test('untrusted descriptions and nonstandard error values are withheld in full', async () => {
+  for (const value of [rt, at, 'unrecognized-secret', 'person@example.com',
+    `https://example.com/?token=${rt}`, encodeURIComponent('secret/token'),
+    'Client authentication failed.\n::warning::injected', 'x'.repeat(10000),
+    { token: rt }, ['invalid client']]) {
+    const result = await scenario({ refreshMock: providerRefresh(JSON.stringify({
+      error: typeof value === 'string' ? value : 'unrecognized-secret', error_description: value
+    })) });
+    const info = diagnostic(result);
+    assert.equal(info.oauth_error, null);
+    assert.equal(info.oauth_error_state, 'withheld');
+    assert.equal(info.error_description, null);
+    assert.equal(info.description_state, 'withheld');
+    assert.equal(result.failure.message, 'refresh_failed_network_or_provider');
+    assert.deepEqual(result.calls, ['refresh']);
+    assert.ok(result.logs.join('').length < 400);
+  }
+});
+
+test('missing descriptions, network failures and non-JSON responses remain explicit', async () => {
+  const missing = await scenario({ refreshMock: providerRefresh('{"error":"invalid_client"}') });
+  assert.equal(diagnostic(missing).description_state, 'unavailable');
+  const network = await scenario({ refreshError: new Error(`Bearer ${at}`) });
+  assert.equal(diagnostic(network).http_status, null);
+  assert.equal(diagnostic(network).oauth_error, null);
+  const html = await scenario({ refreshMock: providerRefresh(`<html>${rt}</html>`, 503,
+    { 'content-type': 'text/html' }) });
+  assert.equal(diagnostic(html).http_status, 503);
+  assert.equal(diagnostic(html).oauth_error, null);
+  assert.equal(html.failure.message, 'refresh_failed_network_or_provider');
+});
+
+test('WWW-Authenticate errors report their source without exposing the header', async () => {
+  const result = await scenario({ refreshMock: providerRefresh('', 401, {
+    'www-authenticate': `Bearer error="invalid_token", error_description="Invalid refresh token", realm="${rt}"`
+  }) });
+  assert.equal(diagnostic(result).source, 'www_authenticate');
+  assert.equal(diagnostic(result).oauth_error, 'invalid_token');
+  assert.equal(diagnostic(result).http_status, 401);
+  assert.equal(diagnostic(result).error_description, 'Invalid refresh token');
+  assert.equal(result.failure.message, 'refresh_failed_network_or_provider');
+});
+
+test('both launchers stop after a diagnosed provider rejection', async () => {
+  for (const run of [runSync, runDiagnostics]) {
+    const logs = [];
+    await assert.rejects(run({
+      env: { MAIMEMO_OAUTH_SYNC_CONFIRMED: 'true', MAIMEMO_NOTEPAD_ID: target,
+        MaiMemo__DefaultNotepadId: target },
+      getToken: () => verify({ credentials, target, log: line => logs.push(line),
+        refresh: providerRefresh('{"error":"invalid_client"}', 401),
+        fetchResource: () => assert.fail('resource request after rejected refresh') }),
+      launch: () => assert.fail('child process after rejected refresh')
+    }), /oauth_client_rejected/);
+    assert.equal(diagnostic({ logs }).oauth_error, 'invalid_client');
   }
 });
 test('unchanged refresh token in response is allowed', async () => {
