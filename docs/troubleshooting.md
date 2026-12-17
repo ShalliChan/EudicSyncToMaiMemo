@@ -77,6 +77,34 @@ oauth_sync_failed=oauth_client_rejected
 - 官方 CLI 1.3.1 自身还会优先使用已配置的固定 API Token，并将多种刷新异常统一提示为“登录已过期”。因此它的成功或“过期”提示都不能单独证明 OAuth 刷新结果；不要删除凭证或开启 verbose 强行取证，维护者需结合本项目已分类的错误码判断。
 - 出现客户端拒绝时，暂停真实同步并保留现有配置，不反复授权、修改 client ID/scope、关闭安全检查或切换固定 Token 来验证。官方确认修复或给出兼容性说明后，在受影响仓库运行一次 **MaiMemo Read-only Diagnostics**。以同一次 OAuth 运行中的 `phase=refresh success=1` 和 `target_match=1 strict_target=1` 确认刷新及读取恢复。写入能力须另凭有自然新增的正式同步及写后 GET 校验确认。
 
+### 获取一次可提交官方的错误证据
+
+官方在 [Issue #5 的 11 月 17 日回复](https://github.com/maimemo/memo-api-cli/issues/5#issuecomment-6941126873)要求提供服务端原始错误。刷新失败时，OAuth 入口现在会先输出一行 `oauth_refresh_diagnostic=` JSON，随后仍输出原有失败分类并停止。
+
+- `source` 标明字段来自库解析的 `response_body` 或单个 `www_authenticate` challenge；无法提取时为 `unavailable`。
+- `http_status` 是库携带的 Response 的 HTTP 状态码；没有响应时为 `null`。
+- `oauth_error` 原样保留白名单内的标准 OAuth 错误，包括 `invalid_client`、`unauthorized_client`、`invalid_grant`。缺失或非标准值为 `null`，对应 `oauth_error_state=unavailable/withheld`。
+- `error_description` 仅原样保留完整匹配安全短句白名单的描述，如 `Client authentication failed.`。未知文本、账号、链接、凭证及多行内容整段隐藏，标记 `description_state=withheld`；缺失标记 `unavailable`。`null` 不代表服务端返回了空描述。
+
+白名单防止未知凭证混入日志，不输出完整异常、响应正文、响应头、`cause`、`error_uri` 或堆栈。诊断覆盖 discovery 和刷新调用的失败路径；仅凭这行不能进一步确定具体请求端点。错误描述被隐藏时，向官方明确说明这一限制，结合原始错误码和 HTTP 状态继续沟通。
+
+在审阅诊断分支代码后，可直接从分支运行现有只读工作流一次，无需先合并 main：
+
+1. 在 GitHub Actions 打开 **MaiMemo Read-only Diagnostics**，点击 **Run workflow**。
+2. 选择 `codex/oauth-error-diagnostics` 分支，保持 `difference_audit=false`，提交一次运行。该工作流使用现有 Secret，刷新后只执行资源 GET；失败时停止，成功时继续现有只读审计。
+3. 打开 **Diagnose MaiMemo (GET only)** 日志，记录运行 URL、提交 SHA、错误行的 UTC 时间、`oauth_refresh_diagnostic=` 行及 `oauth_sync_failed=` 行。
+4. 将这些最小信息补充到官方 Issue #5。如本次刷新成功，应报告成功并保留运行链接，成功日志不会产生原始错误信息。
+
+也可使用 GitHub CLI 触发同一次操作：
+
+```powershell
+gh workflow run maimemo-diagnostics.yml --repo ShalliChan/EudicSyncToMaiMemo --ref codex/oauth-error-diagnostics -f difference_audit=false
+```
+
+向官方回复时可使用以下模板，所有方括号内容均从该次实际运行填写：
+
+> 感谢此前的回复。已补充安全诊断，本次在 [UTC 时间] 运行失败。库解析到的服务端 OAuth error 为 [oauth_error]，HTTP 状态为 [http_status]，字段来源为 [source]。安全处理后的描述为 [error_description 或 description_state]。原有分类仍为 [oauth_sync_failed]。运行链接为 [URL]，提交为 [SHA]。请协助核查拒绝原因及建议的后续步骤，谢谢。
+
 ## 按错误阶段处理授权问题
 
 | 错误/阶段 | 含义 | 下一步 |

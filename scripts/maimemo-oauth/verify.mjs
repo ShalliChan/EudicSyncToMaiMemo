@@ -9,6 +9,50 @@ export const clientId = '6a2157c1fa31b7c875a8e4ba';
 class SafeFailure extends Error {}
 const fail = code => { throw new SafeFailure(code); };
 
+const oauthErrors = new Set([
+  'invalid_request', 'invalid_client', 'invalid_grant', 'unauthorized_client',
+  'unsupported_grant_type', 'invalid_scope', 'access_denied', 'server_error',
+  'temporarily_unavailable', 'invalid_token', 'insufficient_scope'
+]);
+// Whole-string allowlist: arbitrary provider text may contain unknown credentials,
+// account identifiers or URLs. Redacting only known tokens is insufficient.
+const safeDescriptions = new Set([
+  'client authentication failed', 'invalid client', 'unknown client',
+  'client not found', 'invalid client credentials', 'unauthorized client',
+  'client is not allowed to use this grant type', 'grant type is restricted',
+  'invalid grant', 'invalid refresh token', 'refresh token expired',
+  'refresh token is invalid', 'refresh token is expired'
+]);
+
+function logRefreshFailure(error, refreshToken, log) {
+  let source = 'unavailable', code, description;
+  if (error?.code === 'OAUTH_RESPONSE_BODY_ERROR') {
+    source = 'response_body';
+    code = error.error;
+    description = error.error_description;
+  } else if (error?.code === 'OAUTH_WWW_AUTHENTICATE_CHALLENGE'
+      && Array.isArray(error.cause) && error.cause.length === 1) {
+    source = 'www_authenticate';
+    code = error.cause[0]?.parameters?.error;
+    description = error.cause[0]?.parameters?.error_description;
+  }
+  const response = error?.response ?? error?.cause;
+  const status = response instanceof Response ? response.status : undefined;
+  const safeCode = oauthErrors.has(code) && !code.includes(refreshToken) ? code : undefined;
+  const safeDescription = typeof description === 'string'
+    && safeDescriptions.has(description.toLowerCase().replace(/\.$/, ''))
+    && !description.includes(refreshToken);
+  // Never serialize the exception, cause, headers, response body or error_uri.
+  log(`oauth_refresh_diagnostic=${JSON.stringify({
+    source,
+    http_status: Number.isInteger(status) && status >= 100 && status <= 599 ? status : null,
+    oauth_error: safeCode ?? null,
+    oauth_error_state: code == null ? 'unavailable' : safeCode ? 'included' : 'withheld',
+    error_description: safeDescription ? description : null,
+    description_state: description == null ? 'unavailable' : safeDescription ? 'included' : 'withheld'
+  })}`);
+}
+
 export function parseCredentials(json, now = Date.now() / 1000) {
   let config;
   try { config = JSON.parse(json); } catch { fail('credentials_invalid'); }
@@ -42,6 +86,7 @@ export async function verify({ credentials, target, refresh = officialRefresh,
   let tokens;
   try { tokens = await refresh(rt.token); }
   catch (error) {
+    logRefreshFailure(error, rt.token, log);
     const code = error?.error;
     if (code === 'invalid_grant') fail('refresh_rejected_reauthorization_required');
     if (code === 'invalid_client' || code === 'unauthorized_client') fail('oauth_client_rejected');
