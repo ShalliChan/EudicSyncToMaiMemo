@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-H14A7d4JNkimXSeB4gs8YhuJw30ShF8VfLL2JYVneYM='; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <!-- Strip both URL components before loading assets. Never inspect or forward their values. -->
+  <script>if (location.search || location.hash) { try { history.replaceState(null, "", location.pathname); document.documentElement.dataset.returned = ""; } catch { document.documentElement.dataset.blocked = ""; } }</script>
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>授权回调 · 词渡</title>
+  <link rel="icon" href="../mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../site.css">
+</head>
+<body class="callback">
+  <header class="wrap top">
+    <a class="brand" href="../index.html" rel="noreferrer"><img src="../mark.svg" alt="" width="40" height="40">词渡</a>
+    <span>OAuth 授权回调</span>
+  </header>
+  <main class="wrap">
+    <section aria-labelledby="status">
+      <svg class="letter" viewBox="0 0 236 150" fill="none" aria-hidden="true">
+        <ellipse cx="118" cy="132" rx="82" ry="7" fill="#e0e9dc"/>
+        <circle cx="118" cy="72" r="65" fill="#ddf2e7"/>
+        <g stroke="#183b37" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M36 75q-31-19-15-33t15 5Q33 61 8 56m191 29q18 6 29-22" stroke-dasharray="3 6" stroke-width="2"/>
+          <g transform="rotate(-8 110 80)">
+            <rect x="54" y="44" width="128" height="84" rx="9" fill="#15836a"/>
+            <rect x="50" y="39" width="128" height="84" rx="9" fill="#fffceb"/>
+            <path d="m54 119 60-49 60 49" fill="#ffedb5"/>
+            <path d="m52 43 56 46q6 5 12 0l56-46q-2-4-8-4H60q-6 0-8 4Z" fill="#ffcf58"/>
+          </g>
+          <path d="M159 98V85a14 14 0 1 1 28 0v13" stroke-width="5"/>
+          <rect x="149" y="94" width="48" height="38" rx="7" fill="#86d7ba"/>
+          <path d="M173 109v9" stroke-width="5"/>
+          <path d="M195 23q0 13 10 14-10 1-10 14-1-13-11-14 10-1 11-14ZM33 102q0 9 7 10-7 1-7 10-1-9-8-10 7-1 8-10Z" fill="#ffcf58" stroke-width="2"/>
+        </g>
+      </svg>
+      <h1 id="status">尚未开放授权</h1>
+      <p>这里是词渡的授权回调预览页。当前不会登录账号、换取凭证或启动同步。</p>
+      <p class="returned" hidden>已清除地址栏中的返回参数。本次未完成授权。</p>
+      <p class="blocked" hidden>未能清除网址参数。请直接关闭此页。</p>
+      <noscript><p>脚本未启用，网址参数可能仍在地址栏中。请关闭此页。</p></noscript>
+      <a class="primary" href="../index.html" rel="noreferrer">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+        返回项目主页
+      </a>
+    </section>
+    <p class="caution">为保护账号安全，请勿复制、截图或分享授权返回地址。</p>
+  </main>
+</body>
+</html>

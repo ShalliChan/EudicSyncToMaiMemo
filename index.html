@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self' data:; script-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="description" content="词渡是个人维护的开源词本同步工具。了解如何把欧路词典里独立收藏的单词和短语追加到墨墨云词本。">
+  <title>词渡 · 从欧路收藏到墨墨复习</title>
+  <link rel="icon" href="./mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./site.css">
+  <script src="./demo.js" defer></script>
+</head>
+<body>
+  <header class="top wrap">
+    <a class="brand" href="./index.html"><img src="./mark.svg" alt="" width="40" height="40">词渡</a>
+    <nav aria-label="主导航">
+      <a href="#demo">同步演示</a>
+      <a href="#privacy">权限与隐私</a>
+      <a href="./callback/index.html">授权回调</a>
+    </nav>
+    <a class="source" href="https://github.com/ShalliChan/EudicSyncToMaiMemo" rel="noreferrer">
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.82-.26.82-.58v-2.23c-3.35.72-4.05-1.42-4.05-1.42-.55-1.4-1.34-1.77-1.34-1.77-1.1-.74.08-.73.08-.73 1.2.08 1.84 1.23 1.84 1.23 1.08 1.84 2.82 1.3 3.5.99.1-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.94 0-1.32.47-2.4 1.24-3.24-.12-.31-.54-1.54.12-3.2 0 0 1.01-.32 3.3 1.24a11.5 11.5 0 0 1 6.02 0c2.3-1.56 3.3-1.24 3.3-1.24.66 1.66.24 2.89.12 3.2a4.68 4.68 0 0 1 1.24 3.24c0 4.62-2.81 5.64-5.49 5.94.43.37.81 1.1.81 2.22v3.31c0 .32.22.7.83.58A12 12 0 0 0 12 .5Z"/>
+      </svg>
+      GitHub
+      <svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></svg>
+    </a>
+  </header>
+  <main>
+    <section class="hero wrap" aria-labelledby="intro">
+      <div class="intro">
+        <p class="eyebrow"><span></span>开源词本同步工具 · 预览版</p>
+        <h1 id="intro">在欧路收藏，<br><em>到墨墨复习<svg aria-hidden="true" viewBox="0 0 330 20" preserveAspectRatio="none">
+          <path d="M3 13Q134 -8 323 6Q337 12 320 14Q141 9 7 20Q-2 18 3 13" fill="#ffcf56"/>
+        </svg></em><span>。</span></h1>
+        <p class="lead">把欧路词典里独立收藏的单词和短语，按天追加到指定的墨墨云词本。保留原有内容，跳过笔记和例句。</p>
+        <div class="actions">
+          <a class="primary" href="#demo">体验同步演示
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16m-7-7 7 7 7-7"/></svg>
+          </a>
+          <a class="guide" href="https://github.com/ShalliChan/EudicSyncToMaiMemo/blob/main/docs/windows-setup.md" rel="noreferrer">
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14"/></svg>
+            部署指南
+          </a>
+        </div>
+      </div>
+      <img class="art" src="./illustration.svg" alt="" width="600" height="472">
+    </section>
+
+    <section class="demo" id="demo" aria-labelledby="demo-title">
+      <div class="wrap">
+        <div class="demo-title">
+          <div>
+            <h2 id="demo-title">哪些内容会同步？</h2>
+            <p>勾选示例，看看词本会有什么变化。演示仅使用虚构词条，尚未接入真实授权。</p>
+          </div>
+          <button id="reset" type="button" hidden>
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5v6h6M3.5 10a8.5 8.5 0 1 1 1 7"/></svg>
+            重置示例
+          </button>
+        </div>
+        <noscript><p>启用浏览器的 JavaScript 即可勾选示例。下方展示默认结果。</p></noscript>
+        <div class="spread">
+          <div class="sheet">
+            <h3 id="from">
+              <svg class="badge" aria-hidden="true" viewBox="0 0 32 32"><path fill="#ffcc5c" d="M6 4h20v24H6z"/><path d="M10 4v24M5 10h3m-3 6h3m-3 6h3"/><path fill="#fff" d="M15 4v10l3-2 3 2V4Z"/></svg>
+              欧路生词本
+            </h3>
+            <div class="rows" role="group" aria-labelledby="from">
+              <label><input type="checkbox" checked disabled data-add="bloom"><b lang="en">bloom</b><small>单词</small></label>
+              <label><input type="checkbox" checked disabled data-add="break"><b lang="en">take a break</b><small>短语</small></label>
+              <label><input type="checkbox" checked disabled><b lang="en">wander</b><small>词本已有</small></label>
+              <label><input type="checkbox" checked disabled><span lang="en">Flowers bloom in spring.</span><small>笔记例句</small></label>
+            </div>
+          </div>
+          <svg class="direction" aria-hidden="true" viewBox="0 0 96 56">
+            <path d="M4 36q38-34 84-10" stroke-dasharray="4 7"/><path d="m75 10 14 16-21 4"/>
+          </svg>
+          <div class="sheet">
+            <h3>
+              <svg class="badge" aria-hidden="true" viewBox="0 0 32 32"><path fill="#84d7be" d="M8 25C0 24 0 13 7 12 9 1 24 3 24 13c8 1 8 12 0 12Z"/><path d="m11 17 4 4 7-8"/></svg>
+              墨墨云词本
+              <span id="count" role="status" aria-atomic="true">新增 2 条</span>
+            </h3>
+            <ul class="rows">
+              <li><b lang="en">sunrise</b><small>原有</small></li>
+              <li><b lang="en">wander</b><small>原有</small></li>
+              <li id="bloom" class="addition"><b lang="en">bloom</b><small>新增</small></li>
+              <li id="break" class="addition"><b lang="en">take a break</b><small>新增</small></li>
+            </ul>
+          </div>
+        </div>
+        <p class="result" id="summary">wander 已有，跳过重复标题。笔记中的例句不会同步。</p>
+      </div>
+    </section>
+
+    <section class="privacy wrap" id="privacy" aria-labelledby="privacy-title">
+      <h2 id="privacy-title">权限与隐私</h2>
+      <div>
+        <details open>
+          <summary>这个页面会访问我的账号吗？</summary>
+          <p>不会。演示用的是虚构词条，刷新页面就能恢复默认示例。当前未接入真实授权，页面不读取账号、存储凭证或调用词本接口。</p>
+        </details>
+        <details>
+          <summary>正式同步需要哪些权限？</summary>
+          <p>欧路侧只读取默认生词本。墨墨侧计划申请内容读写和离线访问，用于读取并更新指定云词本，以及在定时运行时刷新授权。刷新失败时停止同步。</p>
+        </details>
+        <details>
+          <summary>同步会改动原有的词条吗？</summary>
+          <p>项目按完整标题区分大小写、精确去重。只追加新标题，没有新增就不写入。取消欧路收藏不会删除墨墨里的词条。写入后还会重新读取词本，核对原文和新增内容。</p>
+        </details>
+        <details>
+          <summary>凭证应该保存在哪里？</summary>
+          <p>正式任务在你自己的 GitHub Actions 中运行。凭证应由你保存在自己仓库的 Secrets 中。请勿在网页、公开代码、截图或问题反馈中提供凭证和授权返回地址。</p>
+        </details>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <p>词渡 · EudicSyncToMaiMemo<br>个人独立维护，与欧路词典和墨墨背单词无官方关联。</p>
+    <p>基于 <a href="https://github.com/viazure/EudicSyncToMaiMemo" rel="noreferrer">viazure 的项目</a>，由 ShalliChan 维护
+      · <a href="https://github.com/ShalliChan/EudicSyncToMaiMemo/blob/main/LICENSE" rel="noreferrer">MIT</a></p>
+  </footer>
+</body>
+</html>
