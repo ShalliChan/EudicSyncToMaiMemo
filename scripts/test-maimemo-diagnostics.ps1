@@ -523,6 +523,53 @@ try {
     Write-StrictDifferenceAudit @('kept') $differenceNotepad { throw 'Network unavailable' } $credential $differenceSink
     Assert-Diagnostic ($differenceLogs.Count -eq 3 -and ($differenceLogs -join '').Contains('unavailable')) 'Historical absence was misrepresented'
     $testCount++
+    # A normal preview may describe a blocked plan. The trial must reject it.
+    foreach ($case in @(
+        @{ content = "#Test`nkept"; ok = 1; add = 1 },
+        @{ content = "#Test`nkept`napple"; ok = 1; add = 0 },
+        @{ content = "#Test`napple`napple" },
+        @{ content = "#Test`nword (note)" },
+        @{ content = "apple" },
+        @{ content = "#`napple" },
+        @{ content = $null; calls = 1 },
+        @{ content = "#Test"; title = '欧路词典同步(严格)'; calls = 1 },
+        @{ content = "#Test"; title = @('欧路词典同步（严格）'); calls = 1 },
+        @{ content = "#Test"; id = 'np-mismatch'; calls = 1 },
+        @{ content = "#Test"; id = @($target); calls = 1 },
+        @{ content = "#Test"; status = 401; calls = 1 },
+        @{ content = "#Test"; sourceStatus = 403 },
+        @{ content = "#Test"; token = ''; calls = 0 },
+        @{ content = "#Test"; difference = $true; calls = 0 }
+    )) {
+        $pad = @{ id = $target; title = '欧路词典同步（严格）'; content = $case.content }
+        foreach ($key in 'title','id') { if ($case.ContainsKey($key)) { $pad[$key] = $case[$key] } }
+        $probe = @{ calls = 0; logs = [Collections.Generic.List[string]]::new() }
+        $testRequest = {
+            param($url, $auth)
+            $probe.calls++
+            if ($probe.calls -eq 1 -and $url.EndsWith("/notepads/$target") -and $auth -ceq 'Bearer mockTrial123') {
+                if ($case.status) { return @{ Status = $case.status; Body = 'PRIVATE' } }
+                return New-TestResponse -Payload @{ success = $true; data = @{ notepad = $pad } }
+            }
+            if ($probe.calls -eq 2 -and $url.StartsWith('https://api.frdic.com/') -and $auth -ceq 'mockSource') {
+                if ($case.sourceStatus) { return @{ Status = $case.sourceStatus; Body = 'PRIVATE' } }
+                return New-TestResponse -Payload @{ data = @(@{ word = 'apple' }) }
+            }
+            throw 'unexpected request'
+        }
+        $trialToken = if ($case.ContainsKey('token')) { $case.token } else { 'mockTrial123' }
+        $status = Invoke-MaiMemoContentAudit -MobilePreflight -Token $trialToken -TargetId $target `
+            -EudicAuthorization mockSource -EudicBookId mockBook -Request $testRequest `
+            -DifferenceAudit:([bool]$case.difference) -WriteLog { param($line) $probe.logs.Add($line) }
+        $expectedCalls = if ($case.ContainsKey('calls')) { $case.calls } else { 2 }
+        Assert-Diagnostic ($probe.calls -eq $expectedCalls) "Trial preflight request count at case $testCount"
+        Assert-Diagnostic ($status -is [int] -and $status -eq (1 - [int]$case.ok)) "Trial gate at case $testCount"
+        Assert-Diagnostic (!(($probe.logs -join '') -match 'mockTrial|mockSource|PRIVATE|np-private|apple|kept')) 'Trial disclosure'
+        if ($case.ok) {
+            Assert-Diagnostic (($probe.logs -join '') -match "union_verified=1 second_merge_additions=0 would_add=$($case.add)$") 'Trial preview'
+        }
+        $testCount++
+    }
     Write-Host "Read-only diagnostic tests passed: $testCount cases (mock responses and local loopback only)."
 }
 finally { [IO.File]::Delete($workflowFile) }

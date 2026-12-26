@@ -444,7 +444,7 @@ function Write-StrictDifferenceAudit {
 }
 
 function Write-StrictSyncPreview {
-    param([string[]]$Words, $Notepad, [scriptblock]$WriteLog)
+    param([string[]]$Words, $Notepad, [scriptblock]$WriteLog, [switch]$RequireSafe)
     $titles = [Collections.Generic.List[string]]::new()
     $invalid = 0; $notes = 0
     foreach ($word in $Words) {
@@ -471,6 +471,15 @@ function Write-StrictSyncPreview {
     $metrics.prepared_total_titles = $prepared.StoredTitles
     # Under additive policy, set equality means equality to original titles UNION source.
     $metrics.prepared_set_equal = $metrics.prepared_union_equal
+    if ($RequireSafe) {
+        if (!$plan.Safe -or !$metrics.original_content_preserved -or !$metrics.prepared_union_equal -or
+            $metrics.second_merge_additions -ne 0) {
+            & $WriteLog 'mobile_preflight=unsafe_content'
+            return 1
+        }
+        & $WriteLog "mobile_preflight=passed target_match=1 strict_target=1 union_verified=1 second_merge_additions=0 would_add=$($plan.NewTitles.Count)"
+        return 0
+    }
     foreach ($key in ($metrics.Keys | Sort-Object)) { & $WriteLog "source=strict_preview anomaly=$key codepoints=none count=$($metrics[$key])" }
     & $WriteLog "source=strict_preview anomaly=$($plan.Reason) codepoints=none count=1"
     if ($Notepad.list -is [array]) {
@@ -492,6 +501,7 @@ function Invoke-MaiMemoContentAudit {
         [switch]$SourceAudit,
         [switch]$StrictPreview,
         [switch]$DifferenceAudit,
+        [switch]$MobilePreflight,
         [string]$TargetId = $env:MAIMEMO_NOTEPAD_ID,
         [scriptblock]$Request = { param($url, $authorization) Invoke-MaiMemoDiagnosticGet $url $authorization -RawAuthorization },
         [scriptblock]$WriteLog = { param($line) Write-Host $line }
@@ -500,6 +510,8 @@ function Invoke-MaiMemoContentAudit {
         if ([string]::IsNullOrWhiteSpace($Token) -or [string]::IsNullOrWhiteSpace($EudicAuthorization) -or
             [string]::IsNullOrWhiteSpace($EudicBookId)) { throw 'Missing configuration' }
         $targetId = Get-MaiMemoDiagnosticTargetId $TargetId
+        if ($MobilePreflight -and ($Token -cnotmatch '\A[A-Za-z0-9]+\z' -or $DifferenceAudit -or
+            $TitleAudit -or $SourceAudit -or $LocateLiteralDollarOne -or $StrictPreview)) { throw 'Invalid trial settings' }
         if (!('EudicSyncToMaiMemo.Services.Helpers.NotepadWordMergeHelper' -as [type])) {
             # 直接编译本次检出的生产 helper 源码，不另写清理/去重算法。
             $helperPath = Join-Path $PSScriptRoot '../src/EudicSyncToMaiMemo.Services/Helpers/NotepadWordMergeHelper.cs'
@@ -526,7 +538,14 @@ function Invoke-MaiMemoContentAudit {
         if ($payload.success -eq $false -or @($payload.errors | Where-Object { $null -ne $_ }).Count -gt 0) { throw 'API error' }
         # 与生产程序的 EnvelopeDto 路径一致，不从另一种响应结构猜测正文。
         $notepad = $payload.data.notepad
+        if ($MobilePreflight -and ($response.Status -ne 200 -or $null -ne $payload.error -or
+            ($null -ne $payload.success -and ($payload.success -isnot [bool] -or !$payload.success)))) {
+            throw 'Unexpected trial response'
+        }
         if ($null -eq $notepad -or $notepad.id -cne $targetId -or $notepad.content -isnot [string]) { throw 'Unexpected notepad' }
+        if ($MobilePreflight -and ($notepad.id -isnot [string] -or $notepad.title -isnot [string] -or
+            !$targetId.Equals($notepad.id, [StringComparison]::Ordinal) -or
+            !$notepad.title.Equals('欧路词典同步（严格）', [StringComparison]::Ordinal))) { throw 'Wrong trial target' }
     }
     catch {
         & $WriteLog 'source=maimemo_fetch anomaly=unexpected_response codepoints=none count=1'
@@ -573,6 +592,9 @@ function Invoke-MaiMemoContentAudit {
         return 1
     }
 
+    if ($MobilePreflight) {
+        return (Write-StrictSyncPreview $words.ToArray() $notepad $WriteLog -RequireSafe)
+    }
     if ($DifferenceAudit) {
         Write-StrictDifferenceAudit $words.ToArray() $notepad $Request $Token $WriteLog
         return 0

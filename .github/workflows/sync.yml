@@ -1,4 +1,5 @@
 name: Sync Words
+run-name: ${{ inputs.authentication == 'mobile-preflight' && 'Mobile token preflight' || 'Sync Words' }}
 
 on:
   schedule:
@@ -7,11 +8,12 @@ on:
   workflow_dispatch:
     inputs:
       authentication:
-        description: 'oauth normally; fixed only for explicit manual fallback'
+        description: 'oauth / explicit fixed sync / mobile-preflight (GET only)'
         type: choice
         options:
           - oauth
           - fixed
+          - mobile-preflight
         default: oauth
 
 env:
@@ -19,6 +21,7 @@ env:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: maimemo-user-authorization
@@ -32,6 +35,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
@@ -42,10 +46,45 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Select scheduled authentication before loading credentials
+        id: route
+        run: node scripts/maimemo-oauth/mobile-trial.mjs
+        env:
+          TRIAL_INPUT: ${{ inputs.authentication }}
+          TRIAL_RUNS_READ: ${{ github.token }}
+      - name: Mobile token read-only preflight
+        id: mobile_check
+        if: steps.route.outputs.mode == 'preflight' || steps.route.outputs.mode == 'trial'
+        shell: pwsh
+        run: |
+          try {
+            . ./scripts/diagnose-maimemo.ps1
+            $result = Invoke-MaiMemoContentAudit -MobilePreflight -Token $env:TRIAL_TOKEN -EudicAuthorization $env:EUDIC_AUTHORIZATION -EudicBookId $env:EUDIC_BOOK_ID
+            if ($result -isnot [int] -or $result -ne 0) { exit 1 }
+          } catch { Write-Host 'mobile_preflight=stopped'; exit 1 }
+        env:
+          TRIAL_TOKEN: ${{ secrets.MAIMEMO_MOBILE_TRIAL_20261227 }}
+          EUDIC_AUTHORIZATION: ${{ secrets.EUDIC_AUTHORIZATION }}
+          EUDIC_BOOK_ID: ${{ secrets.EUDIC_BOOK_ID }}
+      - name: Build for scheduled trial
+        if: steps.route.outputs.mode == 'trial' && steps.mobile_check.outcome == 'success'
+        run: dotnet build src/EudicSyncToMaiMemo/EudicSyncToMaiMemo.csproj --configuration Release
+      - name: Scheduled mobile token sync
+        if: github.event_name == 'schedule' && steps.route.outputs.mode == 'trial' && steps.mobile_check.outcome == 'success'
+        run: node scripts/maimemo-oauth/mobile-trial.mjs --sync
+        env:
+          TRIAL_CHECK: ${{ steps.mobile_check.outcome }}
+          TRIAL_DAY: ${{ steps.route.outputs.day }}
+          MaiMemo__Token: ${{ secrets.MAIMEMO_MOBILE_TRIAL_20261227 }}
+          MaiMemo__DefaultNotepadId: ${{ vars.MAIMEMO_NOTEPAD_ID }}
+          Eudic__Authorization: ${{ secrets.EUDIC_AUTHORIZATION }}
+          Eudic__DefaultBookId: ${{ secrets.EUDIC_BOOK_ID }}
       - name: Install pinned OAuth dependencies
+        if: steps.route.outputs.mode == 'normal'
         working-directory: scripts/maimemo-oauth
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Run Sync
+        if: steps.route.outputs.mode == 'normal'
         shell: bash
         run: |
           node scripts/maimemo-oauth/verify.mjs --check-config
